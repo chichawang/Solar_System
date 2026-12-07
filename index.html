@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>太陽系 3D 互動星圖 | Solar System Observatory</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <script defer src="data/astronomy.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/ui.js"></script>
+</head>
+<body>
+  <main class="observatory-viewport">
+    <canvas
+      id="solar-canvas"
+      tabindex="0"
+      aria-label="太陽系 3D 互動星圖畫布：可拖曳旋轉視角、滾輪縮放遠近、點擊天體或探測器查看詳細資料"
+    ></canvas>
+
+    <!-- 滑鼠懸停星體提示 -->
+    <div id="hover-tooltip" class="hover-tooltip" role="status" aria-live="off" hidden></div>
+
+    <!-- 螢幕閱讀器即時播報區（位於 toolbar 外部） -->
+    <p id="sr-status" class="visually-hidden" role="status" aria-live="polite"></p>
+  </main>
+
+  <!-- 頂部觀測控制 HUD -->
+  <header class="top-hud" aria-label="太陽系觀測控制列">
+    <div
+      id="hud-toolbar"
+      class="hud-toolbar"
+      role="toolbar"
+      focusgroup="toolbar wrap"
+      aria-label="時間、視角與圖層控制"
+      aria-controls="solar-canvas"
+    >
+      <div class="hud-brand" aria-hidden="true">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"></circle>
+          <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-24 12 12)"></ellipse>
+          <circle cx="19.2" cy="8.8" r="1.4" fill="currentColor" stroke="none"></circle>
+        </svg>
+        <span class="brand-title">太陽系星圖</span>
+      </div>
+
+      <span role="separator" aria-orientation="vertical" class="hud-sep"></span>
+
+      <!-- 播放 / 暫停 與 模擬時間 -->
+      <div class="hud-group" role="group" aria-label="播放與模擬日期">
+        <button
+          type="button"
+          id="btn-play-pause"
+          class="hud-btn hud-btn--primary"
+          aria-label="暫停公轉與自轉"
+          title="播放或暫停公轉與自轉 (Space)"
+        >
+          <svg class="btn-icon" id="icon-play-pause" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="3" y="2.5" width="3.5" height="11" rx="0.8" fill="currentColor"></rect>
+            <rect x="9.5" y="2.5" width="3.5" height="11" rx="0.8" fill="currentColor"></rect>
+          </svg>
+          <span id="play-pause-text">暫停</span>
+        </button>
+
+        <div class="sim-date-chip" title="目前模擬曆書日期 (UTC)">
+          <span class="sim-date-label">模擬日期</span>
+          <time id="sim-date" class="sim-date-value" datetime="2026-12-05">2026-12-05</time>
+        </div>
+
+        <button
+          type="button"
+          id="btn-reset-now"
+          class="hud-btn"
+          title="重置模擬時間至基準日期 (2026-12-05)"
+        >
+          回到現在
+        </button>
+      </div>
+
+      <span role="separator" aria-orientation="vertical" class="hud-sep"></span>
+
+      <!-- 倍速選擇 -->
+      <div class="hud-group hud-speed-group" role="group" aria-label="模擬時間倍速">
+        <button type="button" class="hud-btn hud-btn--compact" data-speed="0.0416666667" aria-pressed="false" title="每秒模擬 1 小時">1小時/秒</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-speed="1" aria-pressed="true" title="每秒模擬 1 天">1天/秒</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-speed="15" aria-pressed="false" title="每秒模擬 15 天">15天/秒</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-speed="60" aria-pressed="false" title="每秒模擬 60 天">60天/秒</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-speed="365.25" aria-pressed="false" title="每秒模擬 1 回歸年">1年/秒</button>
+      </div>
+
+      <span role="separator" aria-orientation="vertical" class="hud-sep"></span>
+
+      <!-- 快速視角預設 -->
+      <div class="hud-group hud-view-group" role="group" aria-label="快速視角預設">
+        <button type="button" class="hud-btn hud-btn--compact" data-preset="overview" aria-pressed="true" title="太陽系全覽視角 (Esc)">全覽</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-preset="inner" aria-pressed="false" title="聚焦水星至火星內太陽系">內太陽系</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-preset="edge-on" aria-pressed="false" title="從黃道側面觀察各行星公轉傾角">側視公轉面</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-preset="kuiper" aria-pressed="false" title="聚焦 30 至 50 AU 庫伯帶與矮行星">庫伯帶 (30-50 AU)</button>
+        <button type="button" class="hud-btn hud-btn--compact" data-preset="ecliptic" aria-pressed="false" title="將視角對齊黃道面 (俯仰角 0°) 觀察自轉軸傾角">黃道面對齊</button>
+      </div>
+
+      <span role="separator" aria-orientation="vertical" class="hud-sep"></span>
+
+      <!-- 圖層、比例與地球探測器 -->
+      <div class="hud-group hud-tools-group" role="group" aria-label="圖層、距離比例與探測器">
+        <button
+          type="button"
+          id="btn-layers"
+          class="hud-btn"
+          popovertarget="layers-popover"
+          aria-haspopup="true"
+          aria-expanded="false"
+          aria-controls="layers-popover"
+          title="展開星圖圖層顯示設定"
+        >
+          <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4">
+            <path d="M8 1.8 14.2 5 8 8.2 1.8 5 8 1.8Z" />
+            <path d="M1.8 8 8 11.2 14.2 8" />
+            <path d="M1.8 11 8 14.2 14.2 11" />
+          </svg>
+          <span>圖層</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-scale-mode"
+          class="hud-btn"
+          aria-pressed="false"
+          title="切換距離比例：視覺優化或真實天文單位 (AU)"
+        >
+          <span>比例:</span>
+          <strong id="scale-mode-label">視覺優化</strong>
+        </button>
+
+        <button
+          type="button"
+          id="btn-probes-drawer"
+          class="hud-btn hud-btn--accent"
+          aria-expanded="false"
+          aria-controls="probes-drawer"
+          title="查看地球發射衛星與深空探測器目前位置"
+        >
+          <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4">
+            <circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none"></circle>
+            <path d="M2.5 5.5a7 7 0 0 1 11 0M4.5 10.8a4.5 4.5 0 0 0 7 0" stroke-linecap="round"></path>
+          </svg>
+          <span>探測器位置</span>
+          <span class="badge-count" id="probes-count-badge">10</span>
+        </button>
+      </div>
+
+      <!-- 手機版漢堡選單觸發鍵 -->
+      <button
+        type="button"
+        id="btn-mobile-menu"
+        class="hud-btn mobile-menu-btn"
+        popovertarget="mobile-menu-popover"
+        aria-haspopup="true"
+        aria-expanded="false"
+        aria-controls="mobile-menu-popover"
+        aria-label="開啟觀測功能選單"
+        title="開啟倍速、視角、圖層與探測器選單"
+      >
+        <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke-linecap="round" />
+        </svg>
+        <span class="mobile-menu-label">選單</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 手機版精簡功能選單 (Popover / Sheet) -->
+  <div id="mobile-menu-popover" class="mobile-menu-popover" popover="auto" role="region" aria-label="行動版觀測控制選單">
+    <div class="popover-header">
+      <h2 class="popover-title">觀測控制選單</h2>
+      <button type="button" id="btn-close-mobile-menu" class="drawer-close-btn" aria-label="關閉控制選單">
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="mobile-menu-scroll">
+      <div class="mobile-menu-section">
+        <span class="popover-sublabel">時間控制與探測器</span>
+        <div class="mobile-menu-row">
+          <button type="button" id="btn-mobile-reset-now" class="hud-btn">回到現在</button>
+          <button type="button" id="btn-mobile-probes" class="hud-btn hud-btn--accent">
+            <span>探測器位置</span>
+            <span class="badge-count" id="mobile-probes-badge">10</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mobile-menu-section">
+        <span class="popover-sublabel">模擬倍速</span>
+        <div class="mobile-chip-grid" role="group" aria-label="行動版模擬倍速">
+          <button type="button" class="hud-btn hud-btn--compact" data-speed="0.0416666667" aria-pressed="false">1小時/秒</button>
+          <button type="button" class="hud-btn hud-btn--compact" data-speed="1" aria-pressed="true">1天/秒</button>
+          <button type="button" class="hud-btn hud-btn--compact" data-speed="15" aria-pressed="false">15天/秒</button>
+          <button type="button" class="hud-btn hud-btn--compact" data-speed="60" aria-pressed="false">60天/秒</button>
+          <button type="button" class="hud-btn hud-btn--compact" data-speed="365.25" aria-pressed="false">1年/秒</button>
+        </div>
+      </div>
+
+      <div class="mobile-menu-section">
+        <span class="popover-sublabel">視角預設</span>
+        <div class="mobile-chip-grid" role="group" aria-label="行動版視角預設">
+          <button type="button" class="hud-btn hud-btn--compact" data-preset="overview" aria-pressed="true">全覽</button>
+          <button type="button" class="hud-btn hud-btn--compact" data-preset="inner" aria-pressed="false">內太陽系</button>
+          <button type="button" class="hud-btn hud-btn--compact" data-preset="edge-on" aria-pressed="false">側視公轉面</button>
+          <button type="button" class="hud-btn hud-btn--compact" data-preset="kuiper" aria-pressed="false">庫伯帶 (30-50 AU)</button>
+          <button type="button" class="hud-btn hud-btn--compact" data-preset="ecliptic" aria-pressed="false">黃道面對齊</button>
+        </div>
+      </div>
+
+      <div class="mobile-menu-section">
+        <span class="popover-sublabel">距離比例模式</span>
+        <div class="scale-segmented" role="group" aria-label="行動版距離比例切換">
+          <button type="button" class="seg-btn" data-scale="compressed" aria-pressed="true">視覺優化</button>
+          <button type="button" class="seg-btn" data-scale="true_au" aria-pressed="false">真實距離 (AU)</button>
+        </div>
+      </div>
+
+      <div class="mobile-menu-section">
+        <span class="popover-sublabel">星圖圖層顯示</span>
+        <div class="layers-list" role="group" aria-label="行動版星圖圖層開關">
+          <button type="button" class="layer-toggle" data-option="showOrbits" aria-pressed="true">
+            <span class="layer-toggle-text"><span class="layer-name">公轉軌道</span></span>
+            <span class="switch-pill" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="layer-toggle" data-option="showOrbitalPlanes" aria-pressed="false">
+            <span class="layer-toggle-text"><span class="layer-name">公轉傾角面</span></span>
+            <span class="switch-pill" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="layer-toggle" data-option="showAxes" aria-pressed="false">
+            <span class="layer-toggle-text"><span class="layer-name">自轉軸 / 赤道</span></span>
+            <span class="switch-pill" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="layer-toggle" data-option="showMoons" aria-pressed="true">
+            <span class="layer-toggle-text"><span class="layer-name">天然衛星</span></span>
+            <span class="switch-pill" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="layer-toggle" data-option="showProbes" aria-pressed="true">
+            <span class="layer-toggle-text"><span class="layer-name">人造探測器</span></span>
+            <span class="switch-pill" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="layer-toggle" data-option="showISS" aria-pressed="false">
+            <span class="layer-toggle-text"><span class="layer-name">國際太空站 (ISS)</span></span>
+            <span class="switch-pill" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="layer-toggle" data-option="showKuiperBelt" aria-pressed="true">
+            <span class="layer-toggle-text"><span class="layer-name">庫伯帶</span></span>
+            <span class="switch-pill" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="layer-toggle" data-option="showLabels" aria-pressed="true">
+            <span class="layer-toggle-text"><span class="layer-name">天體名稱標籤</span></span>
+            <span class="switch-pill" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 圖層設定彈出面板 (Native Popover + 離線降級) -->
+  <div id="layers-popover" class="layers-popover" popover="auto" role="region" aria-label="圖層與比例設定">
+    <div class="popover-header">
+      <h2 class="popover-title">圖層顯示設定</h2>
+      <span class="popover-hint">即時切換 3D 星圖元素</span>
+    </div>
+    <div class="layers-list" role="group" aria-label="星圖圖層開關">
+      <button type="button" class="layer-toggle" data-option="showOrbits" aria-pressed="true">
+        <span class="layer-toggle-text">
+          <span class="layer-name">公轉軌道</span>
+          <span class="layer-desc">顯示行星與矮行星橢圓軌道</span>
+        </span>
+        <span class="switch-pill" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="layer-toggle" data-option="showOrbitalPlanes" aria-pressed="false">
+        <span class="layer-toggle-text">
+          <span class="layer-name">公轉傾角面</span>
+          <span class="layer-desc">顯示軌道相對黃道面的立體傾角</span>
+        </span>
+        <span class="switch-pill" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="layer-toggle" data-option="showAxes" aria-pressed="false">
+        <span class="layer-toggle-text">
+          <span class="layer-name">自轉軸 / 赤道</span>
+          <span class="layer-desc">標示南北自轉軸傾角與赤道環</span>
+        </span>
+        <span class="switch-pill" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="layer-toggle" data-option="showMoons" aria-pressed="true">
+        <span class="layer-toggle-text">
+          <span class="layer-name">天然衛星</span>
+          <span class="layer-desc">顯示主要衛星公轉運行</span>
+        </span>
+        <span class="switch-pill" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="layer-toggle" data-option="showProbes" aria-pressed="true">
+        <span class="layer-toggle-text">
+          <span class="layer-name">人造探測器</span>
+          <span class="layer-desc">顯示地球發射深空與軌道探測器</span>
+        </span>
+        <span class="switch-pill" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="layer-toggle" data-option="showISS" aria-pressed="false">
+        <span class="layer-toggle-text">
+          <span class="layer-name">國際太空站 (ISS)</span>
+          <span class="layer-desc">預設隱藏以維持近地視圖簡潔</span>
+        </span>
+        <span class="switch-pill" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="layer-toggle" data-option="showKuiperBelt" aria-pressed="true">
+        <span class="layer-toggle-text">
+          <span class="layer-name">庫伯帶</span>
+          <span class="layer-desc">30–50 AU 冰凍小天體帶</span>
+        </span>
+        <span class="switch-pill" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="layer-toggle" data-option="showLabels" aria-pressed="true">
+        <span class="layer-toggle-text">
+          <span class="layer-name">天體名稱標籤</span>
+          <span class="layer-desc">於畫布上標示行星與探測器名稱</span>
+        </span>
+        <span class="switch-pill" aria-hidden="true"></span>
+      </button>
+    </div>
+
+    <div class="popover-footer">
+      <span class="popover-sublabel">距離比例模式</span>
+      <div class="scale-segmented" role="group" aria-label="距離比例切換">
+        <button type="button" class="seg-btn" data-scale="compressed" aria-pressed="true">視覺優化</button>
+        <button type="button" class="seg-btn" data-scale="true_au" aria-pressed="false">真實距離 (AU)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 左側：地球發射衛星與深空探測器面板 -->
+  <aside
+    id="probes-drawer"
+    class="side-drawer side-drawer--left"
+    aria-label="地球發射衛星與深空探測器目前位置"
+    aria-hidden="true"
+    inert
+  >
+    <div class="drawer-sheet-handle" aria-hidden="true"></div>
+    <div class="drawer-header">
+      <div class="drawer-title-wrap">
+        <span class="drawer-eyebrow">EARTH-LAUNCHED MISSIONS</span>
+        <h2 class="drawer-title">地球發射衛星與深空探測器</h2>
+      </div>
+      <button type="button" id="btn-close-probes" class="drawer-close-btn" aria-label="關閉探測器位置面板" title="關閉 (Esc)">
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-filter-bar" role="group" aria-label="依任務區域篩選探測器">
+      <button type="button" class="filter-chip" data-probe-filter="all" aria-pressed="true">全部 (<span id="filter-count-all">10</span>)</button>
+      <button type="button" class="filter-chip" data-probe-filter="escape" aria-pressed="false">深空逃逸</button>
+      <button type="button" class="filter-chip" data-probe-filter="planetary" aria-pressed="false">行星 / 太陽</button>
+      <button type="button" class="filter-chip" data-probe-filter="earth" aria-pressed="false">地球 / L2</button>
+    </div>
+
+    <div id="probes-list" class="drawer-scroll-body probes-list"></div>
+  </aside>
+
+  <!-- 右側：行星 / 衛星 / 探測器 / 庫伯帶詳細資訊面板 -->
+  <aside
+    id="detail-drawer"
+    class="side-drawer side-drawer--right"
+    aria-label="天體與探測器詳細資訊面板"
+    aria-hidden="true"
+    inert
+  >
+    <div class="drawer-sheet-handle" aria-hidden="true"></div>
+    <div class="drawer-header">
+      <div class="detail-hero">
+        <div id="detail-emblem" class="detail-emblem" aria-hidden="true"></div>
+        <div class="drawer-title-wrap">
+          <div class="detail-badges">
+            <span id="detail-type" class="category-badge">行星</span>
+            <span id="detail-en-name" class="detail-en-name">Planet</span>
+          </div>
+          <h2 id="detail-name" class="drawer-title">天體名稱</h2>
+        </div>
+      </div>
+      <button type="button" id="btn-close-detail" class="drawer-close-btn" aria-label="關閉詳細資訊面板" title="關閉 (Esc)">
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" stroke-linecap="round" />
+        </svg>
+      </button>
+    </div>
+
+    <div id="detail-actions" class="detail-actions" hidden></div>
+
+    <div id="detail-body" class="drawer-scroll-body">
+      <p id="detail-summary" class="detail-summary"></p>
+      <ul id="detail-highlights" class="detail-highlights"></ul>
+
+      <section class="detail-section" aria-labelledby="heading-specs">
+        <h3 id="heading-specs" class="section-heading">公轉、自轉與物理參數</h3>
+        <dl id="detail-stats" class="stats-grid"></dl>
+      </section>
+
+      <section id="detail-moons-section" class="detail-section" aria-labelledby="heading-moons" hidden>
+        <div class="section-heading-row">
+          <h3 id="heading-moons" class="section-heading">所屬衛星</h3>
+          <span id="detail-moons-badge" class="section-sub-badge"></span>
+        </div>
+        <div id="detail-moons-list" class="moons-list"></div>
+      </section>
+
+      <section id="detail-kuiper-section" class="detail-section" aria-labelledby="heading-kuiper" hidden>
+        <div class="section-heading-row">
+          <h3 id="heading-kuiper" class="section-heading">庫伯帶代表天體與探測器</h3>
+          <span class="section-sub-badge">30–50+ AU</span>
+        </div>
+        <div id="detail-kuiper-list" class="moons-list"></div>
+      </section>
+
+      <section id="detail-links-section" class="detail-section" aria-labelledby="heading-links" hidden>
+        <div class="section-heading-row">
+          <h3 id="heading-links" class="section-heading">延伸閱讀 / 外部連結</h3>
+          <span class="section-sub-badge">外部網站，需連網</span>
+        </div>
+        <ul id="detail-links-list" class="external-links-list"></ul>
+      </section>
+    </div>
+  </aside>
+
+  <!-- 底部：太陽系行星分布列 -->
+  <nav id="planet-dock" class="planet-dock" aria-label="太陽系行星分布列">
+    <!-- 比例尺度分布指示條 -->
+    <div id="au-distribution-strip" class="au-strip" aria-hidden="true">
+      <span class="au-strip-title">AU 距離分布</span>
+      <div class="au-track" id="au-track"></div>
+      <span class="au-strip-note">提示：空白鍵 播放/暫停 · Esc 全覽</span>
+    </div>
+
+    <!-- 左至右行星分布卡片 -->
+    <div id="planet-bar-list" class="planet-bar-list" role="group" aria-label="太陽至庫伯帶天體快速定位"></div>
+  </nav>
+</body>
+</html>
