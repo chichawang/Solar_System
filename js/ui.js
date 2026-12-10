@@ -1027,7 +1027,7 @@
 
     function syncHudOffsets() {
       var rootStyle = document.documentElement.style;
-      if (global.innerWidth <= 640) {
+      if (global.innerWidth <= 768) {
         rootStyle.removeProperty('--hud-top-offset');
         rootStyle.removeProperty('--hud-bottom-offset');
         return;
@@ -1192,7 +1192,7 @@
     if (btnCloseProbes) {
       btnCloseProbes.addEventListener('click', function () {
         setDrawerOpen(probesDrawer, btnProbesDrawer, false);
-        if (btnProbesDrawer && global.innerWidth > 640) btnProbesDrawer.focus();
+        if (btnProbesDrawer && global.innerWidth > 768) btnProbesDrawer.focus();
       });
     }
 
